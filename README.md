@@ -4,7 +4,50 @@
 
 本 repository 為碩士論文實驗的 GitHub 發布版，整理主實驗所需的程式、流程文件、設定檔與小型摘要結果。大型 MuseChat 特徵、模型權重、LTP cache 與原始輸入資料未納入版本控制，需依文件另外放置或重新產生。
 
-## 專案重點
+**A multimodal LLM that recommends background music for short videos and explains why.** It combines video, audio, text, and synthetic long-term preference signals in one LLaMA 2-7B + LoRA model.
+
+`Python` · `PyTorch` · `LLaMA 2-7B` · `LoRA` · `FastAPI` · `Streamlit`
+
+## 成果摘要
+
+依據影片情境與使用者的長期偏好，從 500 首候選音樂中挑出最適合的一首，並產生推薦理由。測試集共 4,205 筆：
+
+| 模型 | R@1 | R@5 | R@10 | 正解排名中位數 |
+|---|---:|---:|---:|---:|
+| 隨機排序 | 0.29% | 1.14% | 1.95% | 249 |
+| 音訊相似度檢索（AST） | 0.83% | 4.26% | 7.11% | 110 |
+| MuseChat-light（自行重現的輕量版） | 2.88% | 11.68% | 20.33% | 37 |
+| 本模型，不使用長期偏好（exp_04） | 19.07% | 47.94% | 63.61% | 6 |
+| **本模型，完整版（exp_01）** | **30.65%** | **66.40%** | **79.88%** | **3** |
+
+- **長期偏好有幫助**：加入後 R@1 提升 11.58 個百分點（95% CI 10.1～13.1，Holm 校正後仍顯著）。
+- **結果穩定**：更換 3 組候選池隨機種子，R@10 都在 79.9%～80.6% 之間。
+
+MuseChat-light 是在同一套評估下重現的輕量版本，不等於 MuseChat 原論文的數字。資料來源：[`results/baselines/summary/`](results/baselines/summary/baseline_summary.md)、[`results/significance/`](results/significance/gt_conditioned/significance_summary.md)、[`results/robustness/`](results/robustness/seed_robustness_top1_summary.md)。
+
+### 限制
+
+- **面對很相似的歌曲仍不夠準**：候選池換成 499 首最相似的歌曲時，R@1 降到 2.1%、R@10 降到 16.1%。
+- **推薦理由不一定有依據**：以保守的關鍵字規則檢查，約 64% 的音樂細節主張在 metadata 中找不到對應；這個規則可能高估問題，需搭配人工查核。
+- **偏好資料是合成的，而且以目標歌曲為條件產生**：不是真實使用者的聆聽紀錄。上面的 11.58 個百分點只代表這個合成設定下的效果，真實使用者的提升幅度仍待驗證。
+- **偏好的來源**：只用音訊行為偏好（exp_03）時，排序和完整版沒有顯著差異；文字偏好的幫助主要在推薦理由的品質。
+
+## 模型架構
+
+```mermaid
+flowchart LR
+    V[影片特徵<br/>CLIP] --> P[多模態投影層]
+    A[候選音樂特徵<br/>AST] --> P
+    T[文字條件] --> P
+    L[合成長期偏好<br/>P_ltp] --> P
+    P --> M[LLaMA 2-7B＋LoRA]
+    M -->|RANK token| R[排序分數]
+    M --> G[推薦理由]
+```
+
+影片、音樂、文字與偏好各自投影成 LLaMA 的輸入。每次評估一首候選音樂，由 `[RANK]` token 的隱藏狀態算出排序分數（BPR 損失訓練），同一個模型也負責生成推薦理由。
+
+## 研究設計
 
 - 任務：根據短影片內容、候選音樂與合成長期偏好訊號，進行背景音樂推薦與推薦理由生成。
 - 資料基礎：以 MuseChat HDF5 features 與 MuseChat JSON metadata 作為主要輸入。
